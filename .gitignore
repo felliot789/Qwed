@@ -1,0 +1,5 @@
+.qwed-build/
+dist/
+assets/runtime/
+assets/README.md
+assets/uninstall.ps1
