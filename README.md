@@ -4,9 +4,13 @@ Qwed is a portable Windows app for local quiz practice. Choose a question format
 
 The reference for the capture cycle, answer formats, and overlay is [Seth at revision 1d08150](https://github.com/felliot789/Seth/tree/1d08150b969cdacdd348fb717a989d51cf9859e9).
 
+## Download
+
+[Download the standalone Qwed.exe from Google Drive](https://drive.google.com/file/d/1-YuT_0pc8L6xSyRKezHqjg_iORQhkQdw/view?usp=sharing) (3.46 GB, Windows 10/11 x64). After downloading, you can verify its SHA-256 against the locally built file: `739c0dcd8a5c35d2ec816329c21e75c643a32a400509b7f71c331edc5b8ad524`.
+
 ## Run
 
-Copy **`dist\Qwed.exe` alone** to a writable location on a Windows 10/11 x64 PC, including a USB drive, then double-click it. The EXE contains the runner, model, projector, llama.cpp, native runtime DLLs, and cleanup helper. Qwed uses the .NET Framework supplied with Windows. No installer, separate redistributable installation, administrator access, Python, API key, or internet connection is required to run it.
+Copy the downloaded **`Qwed.exe`** to a writable location on a Windows 10/11 x64 PC, including a USB drive, then double-click it. The EXE contains the runner, model, projector, llama.cpp, native runtime DLLs, and cleanup helper. Qwed uses the .NET Framework supplied with Windows. No installer, separate redistributable installation, administrator access, Python, API key, or internet connection is required to run it.
 
 On launch, Qwed verifies and unpacks its embedded files into an owner-only private temporary folder. Preparation has a progress indicator and can be cancelled. Allow about 3.5 GB of temporary disk space in addition to the EXE. No manual extraction is needed.
 
