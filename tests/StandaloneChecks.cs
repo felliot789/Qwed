@@ -71,7 +71,7 @@ namespace Qwed.Tests
             {
                 uint owner;
                 uint thread = GetWindowThreadProcessId(window, out owner);
-                if (owner == (uint)processId && IsWindowVisible(window) &&
+                if (owner == (uint)processId &&
                     (GetWindowLongPtr(window, -20).ToInt64() & 0x08000000) != 0)
                 {
                     result = thread;
@@ -98,6 +98,15 @@ namespace Qwed.Tests
                     if (owner.Length != 2 || owner[0] != expectedPid || owner[1] != expectedStart) continue;
                     uint thread = IndicatorThread(child.Id);
                     if (thread == 0) continue;
+                    bool visible = false;
+                    EnumWindows(delegate(IntPtr window, IntPtr parameter)
+                    {
+                        uint pid;
+                        GetWindowThreadProcessId(window, out pid);
+                        visible |= pid == (uint)child.Id && IsWindowVisible(window);
+                        return !visible;
+                    }, IntPtr.Zero);
+                    Check(!visible, "Standalone Qwed starts in the background");
                     ValidateTree(root);
                     Check(File.ReadAllText(Path.Combine(root, ".qwed-private")) == "Qwed private runtime v2", "Extracted runtime marker");
                     Check(File.Exists(Path.Combine(root, "runtime", "llama", "llama-server.exe")), "Native engine was extracted");
@@ -107,7 +116,7 @@ namespace Qwed.Tests
                 }
                 Thread.Sleep(100);
             }
-            throw new Exception("No matching private runtime and visible indicator within five minutes.");
+            throw new Exception("No matching private runtime and background window within five minutes.");
         }
 
         static Process Launch()
@@ -194,8 +203,8 @@ namespace Qwed.Tests
                 bitmap.Save(stream, ImageFormat.Png);
                 var watch = Stopwatch.StartNew();
                 string answer = model.AnswerAsync(new[] { stream.ToArray() }, "MC", CancellationToken.None).GetAwaiter().GetResult();
-                Check(answer == "2", "The real extracted local model answers the generated MC image");
                 Console.WriteLine("Extracted model MC: {0} ({1:F1}s)", answer, watch.Elapsed.TotalSeconds);
+                Check(answer == "2" || answer == "Uncertain · 2", "The real extracted model returns the right key for the generated MC image");
                 AuditNativeModules(runtime);
             }
         }

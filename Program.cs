@@ -50,13 +50,12 @@ namespace Qwed
                                 throw new InvalidDataException("Use the complete single-file build at dist\\Qwed.exe.");
                             string temp = Path.GetTempPath();
                             PortableRemoval.CleanupStale(temp);
-                            runtime = Prepare(exe, temp);
-                            if (runtime == null) return;
+                            runtime = PortableBundle.Extract(exe, temp, CancellationToken.None, null);
                             using (var runner = new Runner(runtime, delegate
                             {
                                 PortableRemoval.Start(runtime, exe, false);
                                 purging = true;
-                            })) Application.Run(runner);
+                            }, PhysicsNotebook.Load(exe))) Application.Run(runner);
                         }
                         catch (Exception error)
                         {
@@ -74,100 +73,42 @@ namespace Qwed
                             }
                         }
                     }
-                    else
-                        MessageBox.Show("This copy is already starting or running. Open its icon in the Windows notification area.", "Qwed");
                 }
                 finally { if (first) instance.ReleaseMutex(); }
             }
         }
 
-        static string Prepare(string exe, string temp)
-        {
-            string runtime = null;
-            Exception failure = null;
-            bool complete = false;
-            int lastPercent = -1;
-            using (var cancel = new CancellationTokenSource())
-            using (var window = new Form { Text = "Qwed", ClientSize = new Size(380, 130), StartPosition = FormStartPosition.CenterScreen,
-                FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false })
-            {
-                var label = new Label { Text = "Preparing Qwed…", AutoSize = true, Location = new Point(16, 16) };
-                var progress = new ProgressBar { Location = new Point(16, 44), Size = new Size(348, 20), AccessibleName = "Preparation progress" };
-                var stop = new Button { Text = "Cancel", Location = new Point(284, 86), Size = new Size(80, 28) };
-                window.Controls.AddRange(new Control[] { label, progress, stop });
-                window.CancelButton = stop;
-                stop.Click += delegate { cancel.Cancel(); label.Text = "Cancelling…"; stop.Enabled = false; };
-                window.FormClosing += delegate(object sender, FormClosingEventArgs args)
-                {
-                    if (!complete) { args.Cancel = true; cancel.Cancel(); label.Text = "Cancelling…"; }
-                };
-                window.Shown += async delegate
-                {
-                    try
-                    {
-                        runtime = await Task.Run(() => PortableBundle.Extract(exe, temp, cancel.Token, (done, total) =>
-                        {
-                            int percent = total == 0 ? 0 : (int)(done * 100 / total);
-                            if (percent == lastPercent) return;
-                            lastPercent = percent;
-                            window.BeginInvoke((Action)(() => progress.Value = Math.Max(0, Math.Min(100, percent))));
-                        }));
-                    }
-                    catch (OperationCanceledException) { }
-                    catch (Exception error) { failure = error; }
-                    finally { complete = true; window.Close(); }
-                };
-                window.ShowDialog();
-            }
-            if (failure != null) throw new InvalidOperationException("Could not prepare Qwed: " + failure.Message, failure);
-            return runtime;
-        }
     }
 
     sealed class Runner : ApplicationContext
     {
         const int ImageLimit = 64 * 1024 * 1024;
-        static readonly string[] Formats = { "MC", "MCMA", "Table" };
+        static readonly string[] Formats = { "MC", "MCMA", "Table", "Numeric" };
 
         readonly Action purge;
         readonly LocalQwen model;
+        readonly PhysicsNotebook notebook;
         readonly Indicator indicator = new Indicator();
-        readonly NotifyIcon tray;
         readonly GlobalHotkeys hotkeys;
         readonly List<byte[]> batch = new List<byte[]>();
-        readonly ToolStripMenuItem sendItem;
-        readonly ToolStripMenuItem settingsItem;
-        readonly RunnerSettings settings = new RunnerSettings();
         Rectangle batchArea;
         CancellationTokenSource active;
         int formatIndex = 2;
         bool multi;
         bool exiting;
-        bool editing;
-        string state = "idle";
-        string detail = "Ready";
 
-        public Runner(string directory, Action purge = null)
+        public Runner(string directory, Action purge = null, PhysicsNotebook notebook = null)
         {
             this.purge = purge;
+            this.notebook = notebook ?? PhysicsNotebook.Load(null);
             model = new LocalQwen(directory);
 
-            var menu = new ContextMenuStrip();
-            menu.Items.Add("Capture", null, delegate { Defer("capture"); });
-            sendItem = (ToolStripMenuItem)menu.Items.Add("Send batch", null, delegate { Defer("send"); });
-            menu.Items.Add("Cancel", null, delegate { Handle("cancel"); });
-            menu.Items.Add(new ToolStripSeparator());
-            settingsItem = (ToolStripMenuItem)menu.Items.Add("Settings…", null, delegate { EditSettings(); });
-            menu.Items.Add("Exit", null, delegate { ExitThread(); });
-            menu.Opening += delegate
-            {
-                sendItem.Enabled = active == null && batch.Count != 0;
-                settingsItem.Enabled = active == null && batch.Count == 0;
-            };
-            tray = new NotifyIcon { Icon = SystemIcons.Application, ContextMenuStrip = menu, Text = "Qwed", Visible = true };
-            tray.DoubleClick += delegate { EditSettings(); };
+            indicator.Render(CurrentSelection(), "idle", this.notebook.StartupNote.Length == 0 ?
+                "Ready" : "Ready · " + this.notebook.StartupNote);
             hotkeys = new GlobalHotkeys(Defer);
-            ApplySettings();
+            var handle = indicator.Handle;
+            string conflicts = hotkeys.Register(GlobalHotkeys.DefaultBindings(purge != null));
+            if (conflicts.Length != 0) SetStatus("error", conflicts);
         }
 
         void Defer(string action)
@@ -175,61 +116,21 @@ namespace Qwed
             if (!exiting) indicator.BeginInvoke((Action)(() => Handle(action)));
         }
 
-        void ApplySettings()
-        {
-            indicator.SetDisplay(settings.DisplayName);
-            indicator.ApplyOpacity(settings.OpacityPercent);
-            indicator.RefreshVisibility();
-            // Keep a dispatch handle even when the user switches the indicator to Hidden.
-            var handle = indicator.Handle;
-            var bindings = Bindings();
-            string conflicts = hotkeys.Register(bindings);
-            if (!String.IsNullOrWhiteSpace(conflicts))
-                SetStatus("error", conflicts);
-            else
-                SetStatus(state, detail);
-        }
-
-        Dictionary<string, Keys> Bindings()
-        {
-            var bindings = new Dictionary<string, Keys>(settings.Bindings);
-            if (purge == null) bindings["purge"] = Keys.None;
-            return bindings;
-        }
-
-        void EditSettings()
-        {
-            if (editing || active != null || batch.Count != 0) return;
-            editing = true;
-            hotkeys.Register(new Dictionary<string, Keys>());
-            try
-            {
-                using (var dialog = new SettingsDialog(settings)) dialog.ShowDialog();
-            }
-            catch (Exception error)
-            {
-                SetStatus("error", "Settings: " + error.Message);
-            }
-            finally
-            {
-                editing = false;
-                ApplySettings();
-            }
-        }
-
         void SetStatus(string next, string message)
         {
             if (exiting) return;
-            state = next;
-            detail = message;
-            indicator.Render("Qwed · " + Formats[formatIndex] + " · " + (multi ? "Multi" : "Single"), next, message);
+            indicator.Render(CurrentSelection(), next, message);
+            indicator.RefreshVisibility();
         }
+
+        string CurrentSelection() { return "Qwed · " + Formats[formatIndex] + " · " + (multi ? "Multi" : "Single"); }
 
         async void Handle(string action)
         {
-            if (exiting || editing) return;
+            if (exiting) return;
             switch (action)
             {
+                case "exit": ExitThread(); return;
                 case "overlay": indicator.CycleMode(); return;
                 case "shade": indicator.CycleShade(); return;
                 case "cancel":
@@ -268,7 +169,7 @@ namespace Qwed
             }
             if (action == "send" && batch.Count == 0) return;
             if (action != "capture" && action != "send") return;
-            if (action == "capture" && multi && batch.Count >= settings.MaxFrames)
+            if (action == "capture" && multi && batch.Count >= 8)
             {
                 SetStatus("collecting", "Limit reached · " + batch.Count + " views · Send or Cancel");
                 return;
@@ -302,7 +203,7 @@ namespace Qwed
                         });
                         job.Token.ThrowIfCancellationRequested();
                         if (image.Length + batch.Sum(view => (long)view.Length) > ImageLimit)
-                            throw new InvalidDataException("Captured views exceed 64 MB. Use a smaller crop.");
+                            throw new InvalidDataException("Captured views exceed 64 MB. Use fewer views.");
                         if (multi)
                         {
                             batchArea = area;
@@ -314,9 +215,9 @@ namespace Qwed
                     }
                 }
                 SetStatus("inference", "Waiting");
-                string answer = await model.AnswerAsync(frames, Formats[formatIndex], job.Token);
+                string answer = await LocalPhysics.AnswerWithNotebookAsync(frames, Formats[formatIndex], job.Token, model, notebook);
                 job.Token.ThrowIfCancellationRequested();
-                string resultState = answer == "Uncertain" ? "uncertain" : answer == "No answer" ? "idle" : "answer";
+                string resultState = answer.StartsWith("Uncertain", StringComparison.Ordinal) ? "uncertain" : answer == "No answer" ? "idle" : "answer";
                 SetStatus(resultState, answer);
             }
             catch (OperationCanceledException)
@@ -337,16 +238,9 @@ namespace Qwed
 
         Rectangle CaptureArea()
         {
-            Screen display = String.IsNullOrEmpty(settings.DisplayName) ? Screen.PrimaryScreen :
-                Screen.AllScreens.FirstOrDefault(screen => screen.DeviceName == settings.DisplayName);
-            if (display == null) throw new InvalidOperationException("Choose an available monitor in Settings.");
-            Rectangle bounds = display.Bounds;
-            if (!RunnerSettings.CropFits(settings.Crop, bounds.Size))
-                throw new InvalidOperationException("The crop no longer fits. Update it in Settings.");
-            if (settings.Crop.IsEmpty) return bounds;
-            Rectangle crop = settings.Crop;
-            crop.Offset(bounds.Location);
-            return crop;
+            Screen display = Screen.PrimaryScreen;
+            if (display == null) throw new InvalidOperationException("The primary display is unavailable.");
+            return display.Bounds;
         }
 
         [DllImport("dwmapi.dll")]
@@ -379,9 +273,6 @@ namespace Qwed
             batch.Clear();
             hotkeys.Dispose();
             model.Dispose();
-            tray.Visible = false;
-            tray.ContextMenuStrip.Dispose();
-            tray.Dispose();
             indicator.Dispose();
             base.ExitThreadCore();
         }

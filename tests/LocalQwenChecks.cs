@@ -38,16 +38,27 @@ namespace Qwed.Tests
             Func<string, double, string, string> parse = (format, score, keys) =>
                 LocalQwen.ReadCompletion(Completion(new { status = "answer", confidence = score, answer = keys }), format);
             Check(parse("MC", .85, "2") == "2", "MC and confidence boundary");
-            Check(parse("MCMA", 1, "10, 2, 4") == "2, 4, 10", "canonical MCMA");
+            Check(parse("MCMA", 1, "N, Y, N, Y, N, N, N, N, N, Y") == "2, 4, 10", "MCMA flags map to ascending option positions");
+            Check(parse("MCMA", 1, "y, n, y") == "1, 3", "MCMA flag normalization");
+            Check(parse("MCMA", 1, "N, N, N") == "Uncertain", "MCMA without selected rows is uncertain");
+            Check(parse("MCMA", .84, "Y, N, Y") == "Uncertain · 1, 3", "Low-confidence MCMA keys stay visible");
             Check(parse("Table", 1, "r, L, R") == "R, L, R", "row order");
-            Check(parse("MC", .84, "1") == "Uncertain", "low confidence");
+            Check(parse("Numeric", .85, "0.04 H") == "0.04 H", "Numeric value and unit");
+            Check(parse("Numeric", .80, "0,4 T") == "Uncertain · 0,4 T", "Numeric uncertainty keeps the value");
+            Throws<InvalidDataException>(() => parse("Numeric", 1, "one volt"));
+            Check(parse("MC", .84, "1") == "Uncertain · 1", "Low-confidence MC key stays visible");
+            Check(parse("Table", .84, "L, R") == "Uncertain · L, R", "Low-confidence table keys stay visible");
             Check(parse("MC", .99, "") == "Uncertain", "no keys");
             Check(LocalQwen.ReadCompletion(Completion(new { status = "no_action", confidence = 1, answer = "" }), "MC") == "No answer", "no question");
             Check(LocalQwen.ReadCompletion(Completion(new { status = "no_action", confidence = .84, answer = "" }), "MC") == "Uncertain", "low-confidence no question");
             Check(LocalQwen.ReadCompletion(Completion(new { status = "uncertain", confidence = 1, answer = "" }), "MC") == "Uncertain", "uncertain");
+            Throws<InvalidDataException>(() => LocalQwen.ReadCompletion(Completion(new { status = "no_action", confidence = 1, answer = "2" }), "MC"));
+            Check(LocalQwen.ReadCompletion(Completion(new { status = "uncertain", confidence = 1, answer = "L, R" }), "Table") == "Uncertain · L, R", "Explicit uncertainty keeps valid keys");
+            Throws<InvalidDataException>(() => parse("Table", .84, "L, 3"));
             Throws<InvalidDataException>(() => LocalQwen.ReadCompletion(Completion(new { status = "no_action" }), "MC"));
             Throws<InvalidDataException>(() => parse("MC", 1, "1, 2"));
-            Throws<InvalidDataException>(() => parse("MCMA", 1, "3, 3"));
+            Throws<InvalidDataException>(() => parse("MCMA", 1, "Y, 3"));
+            Throws<InvalidDataException>(() => parse("MCMA", 1, "Y, , N"));
             Throws<InvalidDataException>(() => parse("Table", 1, "L, 3"));
             Throws<InvalidDataException>(() => LocalQwen.ReadCompletion(Completion(new { status = "answer" }, "length"), "MC"));
         }
@@ -56,30 +67,47 @@ namespace Qwed.Tests
         {
             var build = typeof(LocalQwen).GetMethod("BuildRequest", BindingFlags.Instance | BindingFlags.NonPublic);
             using (var qwen = new LocalQwen(AppDomain.CurrentDomain.BaseDirectory))
-            foreach (string format in new[] { "MC", "MCMA", "Table" })
+            foreach (string format in new[] { "MC", "MCMA", "Table", "Numeric" })
             {
                 byte[] bytes = (byte[])build.Invoke(qwen, new object[] { new[] { new byte[] { 1 } }, format, CancellationToken.None });
                 var request = (Dictionary<string, object>)Json.DeserializeObject(Encoding.UTF8.GetString(bytes));
                 var template = (Dictionary<string, object>)request["chat_template_kwargs"];
-                Check(Equals(template["enable_thinking"], true), "Requests allow reasoning before answer keys");
-                Check(Convert.ToInt32(request["max_tokens"]) >= 1024, "Reasoning leaves room for the final answer");
+                Check(Equals(template["enable_thinking"], format == "Table"), "Single-image MC and MCMA use direct answers");
+                Check(Convert.ToInt32(request["max_tokens"]) == (format == "Table" ? 512 : 128), "Bounded reasoning and answer keys");
+                Check(Equals(request["cache_prompt"], false), "Every question starts with fresh prompt state");
+                var messages = (object[])request["messages"];
+                Check(messages.Length == 1 && Equals(((Dictionary<string, object>)messages[0])["role"], "user"), "One current question without conversation history");
                 var response = (Dictionary<string, object>)request["response_format"];
                 var schema = (Dictionary<string, object>)response["schema"];
                 var properties = (Dictionary<string, object>)schema["properties"];
                 var answer = (Dictionary<string, object>)properties["answer"];
                 string pattern = (string)answer["pattern"];
                 Func<string, bool> matches = value => System.Text.RegularExpressions.Regex.IsMatch(value, pattern);
-                Check(matches(""), "Non-answer can be empty");
-                Check(matches(format == "Table" ? "L, R" : format == "MC" ? "2" : "1, 3"), "Expected keys match schema");
-                Check(!matches(format == "Table" ? "True, False" : "0"), "Invalid keys rejected by schema");
+                Check(matches(""), "Missing keys are represented by an empty answer");
+                Check(matches(format == "Table" ? "L, R" : format == "MC" ? "2" : format == "Numeric" ? "0.008 N" : "Y, N, Y"), "Expected keys match schema");
+                Check(!matches(format == "Numeric" ? "1, 2" : format == "Table" ? "True, False" : "0"), "Invalid keys rejected by schema");
                 Check(format != "MC" || !matches("1, 3"), "MC schema only allows one key");
                 Check(Encoding.UTF8.GetString(bytes).Contains("Read every view and solve the complete question"), "Ordered complete question instruction");
+                Check(!properties.ContainsKey("reason"), "No duplicate public explanation in the response");
+                var keyedStatuses = (Dictionary<string, object>)properties["status"];
+                Check(((object[])keyedStatuses["enum"]).Contains("uncertain"), "Explicit uncertainty can contain formatted keys");
+                bytes = (byte[])build.Invoke(qwen, new object[] { new[] { new byte[] { 1 }, new byte[] { 2 } }, format, CancellationToken.None });
+                request = (Dictionary<string, object>)Json.DeserializeObject(Encoding.UTF8.GetString(bytes));
+                Check(Equals(((Dictionary<string, object>)request["chat_template_kwargs"])["enable_thinking"], true), "Multi-view requests use the same bounded reasoning");
+                messages = (object[])request["messages"];
+                var content = (object[])((Dictionary<string, object>)messages[0])["content"];
+                Check(content.Length == 3 && Equals(((Dictionary<string, object>)content[0])["type"], "text"), "The task precedes the ordered images");
             }
         }
 
         // The test executable doubles as a loopback-only server with the same command-line contract.
         static void Serve(string[] args)
         {
+            Check(args[Array.IndexOf(args, "--ctx-size") + 1] == "12288", "Context fits sixteen bounded images and the answer");
+            Check(args[Array.IndexOf(args, "--image-max-tokens") + 1] == "448", "Bounded visual input");
+            Check(args[Array.IndexOf(args, "--reasoning-budget") + 1] == "384", "Bounded Qwen reasoning");
+            Check(args[Array.IndexOf(args, "--cache-ram") + 1] == "0", "No accumulating RAM prompt cache");
+            Check(args[Array.IndexOf(args, "--lazy-mode") + 1] == "on" && args.Contains("--no-repack"), "Lookup embeddings stay lazy without duplicate weight buffers");
             string alias = args[Array.IndexOf(args, "--alias") + 1];
             string auth = "Authorization: Bearer " + args[Array.IndexOf(args, "--api-key") + 1];
             int port = Int32.Parse(args[Array.IndexOf(args, "--port") + 1], CultureInfo.InvariantCulture);
@@ -122,8 +150,9 @@ namespace Qwed.Tests
                         int first = body.IndexOf("data:image/png;base64,AQ==", StringComparison.Ordinal);
                         int second = body.IndexOf("data:image/png;base64,Ag==", StringComparison.Ordinal);
                         Check(first >= 0 && first < second, "Multi image order or encoding");
-                        answer = "3, 1";
+                        answer = "Y, N, Y";
                     }
+                    else Check(!body.Contains("data:image/png;base64,Ag=="), "Previous question images are not carried into the next request");
                     result = Completion(new { status = "answer", confidence = .99, answer = answer });
                 }
                 byte[] response = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: " +

@@ -50,6 +50,27 @@ namespace Qwed.Tests
             }
         }
 
+        static byte[] DiagramScreenshot()
+        {
+            using (var image = new Bitmap(900, 500))
+            using (var graphics = Graphics.FromImage(image))
+            using (var font = new Font("Segoe UI", 20))
+            using (var stream = new MemoryStream())
+            {
+                graphics.Clear(Color.White);
+                graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                graphics.DrawString("Which shape is immediately to the left of the green triangle?", font, Brushes.Black, new RectangleF(30, 25, 840, 100));
+                graphics.FillRectangle(Brushes.Red, 90, 200, 120, 120);
+                graphics.FillEllipse(Brushes.Blue, 370, 200, 120, 120);
+                graphics.FillPolygon(Brushes.Green, new[] { new Point(710, 200), new Point(650, 320), new Point(770, 320) });
+                graphics.DrawString("1. Red square", font, Brushes.Black, 30, 400);
+                graphics.DrawString("2. Blue circle", font, Brushes.Black, 310, 400);
+                graphics.DrawString("3. Green triangle", font, Brushes.Black, 590, 400);
+                image.Save(stream, ImageFormat.Png);
+                return stream.ToArray();
+            }
+        }
+
         static int Check(LocalQwen model, string label, string format, string expected, params byte[][] frames)
         {
             var elapsed = Stopwatch.StartNew();
@@ -82,8 +103,16 @@ namespace Qwed.Tests
                 failures += Check(model, "Multi", "MC", "2",
                     Screenshot("What is 7 minus 3?\n\nThe answer choices are in the next view."),
                     Screenshot("Choices for the same question:\n\n1. 2\n2. 4\n3. 6"));
+                failures += Check(model, "Bahasa Indonesia vocabulary", "MC", "2",
+                    Screenshot("Bacalah kalimat berikut.\nRina rajin membaca sehingga wawasannya luas.\n\nApa makna kata 'wawasan'?\n\n1. Penglihatan\n2. Pengetahuan\n3. Perjalanan"));
+                failures += Check(model, "Bahasa Indonesia main idea", "MC", "3",
+                    Screenshot("Sampah plastik sulit terurai.\nPenggunaannya perlu dikurangi.\n\nApa gagasan utama paragraf tersebut?\n\n1. Plastik mudah terurai.\n2. Penggunaan plastik harus ditambah.\n3. Penggunaan plastik perlu dikurangi."));
+                failures += Check(model, "Bahasa Indonesia MCMA", "MCMA", "1, 3",
+                    Screenshot("Pilih semua kalimat tanya.\n\n1. Siapa namamu?\n2. Rina sedang membaca.\n3. Kapan kamu datang?"));
+                failures += Check(model, "Diagram spatial reasoning", "MC", "2", DiagramScreenshot());
+                failures += Check(model, "Blank capture", "MC", "No answer", Screenshot(""));
             }
-            Console.WriteLine("Live Qwen checks: {0}/4 passed.", 4 - failures);
+            Console.WriteLine("Live model checks: {0}/9 passed.", 9 - failures);
             return failures == 0 ? 0 : 1;
         }
     }

@@ -20,55 +20,13 @@ namespace Qwed.Tests
             checks++;
         }
 
-        static void Parsing()
+        static void FixedBindings()
         {
-            Keys chord;
-            Check(SettingsDialog.TryShortcut("Ctrl+Alt+Q", out chord) && chord == (Keys.Control | Keys.Alt | Keys.Q), "Default shortcut parsing");
-            Check(SettingsDialog.TryShortcut("ctrl + alt + 3", out chord) && chord == (Keys.Control | Keys.Alt | Keys.D3), "Case, spacing and digit shortcut");
-            Check(SettingsDialog.TryShortcut("", out chord) && chord == Keys.None, "Disabled shortcut");
-            Check(SettingsDialog.TryShortcut("F24", out chord) && chord == Keys.F24, "Function key shortcut");
-            foreach (string invalid in new[] { "Ctrl+Ctrl+F2", "Ctrl+", "Ctrl+Shift", "LWin", "Ctrl+not-a-key", "1,2" })
-                Check(!SettingsDialog.TryShortcut(invalid, out chord), "Reject invalid shortcut " + invalid);
-
-            Rectangle crop;
-            Check(RunnerSettings.TryCrop("", out crop) && crop.IsEmpty, "Whole display crop");
-            Check(RunnerSettings.TryCrop("10, 20, 300, 400", out crop) && crop == new Rectangle(10, 20, 300, 400), "Crop parsing");
-            Check(RunnerSettings.CropFits(crop, new Size(310, 420)), "Crop boundary fits");
-            Check(!RunnerSettings.CropFits(crop, new Size(309, 420)), "Crop outside display");
-            Check(!RunnerSettings.CropFits(new Rectangle(Int32.MaxValue, 0, Int32.MaxValue, 1), new Size(1920, 1080)), "Crop addition cannot overflow");
-            foreach (string invalid in new[] { "0,0,0,10", "-1,0,10,10", "1,2,3", "0,0,2147483648,1", "x,0,10,10" })
-                Check(!RunnerSettings.TryCrop(invalid, out crop), "Reject invalid crop " + invalid);
-        }
-
-        static void SessionSettings()
-        {
-            var settings = new RunnerSettings();
-            Check(settings.MaxFrames == 8 && settings.OpacityPercent == 100 && settings.Crop.IsEmpty && settings.DisplayName == "", "Fresh settings defaults");
-            Keys[] defaults = { Keys.Q, Keys.W, Keys.E, Keys.A, Keys.S, Keys.D, Keys.Z };
-            for (int i = 0; i < defaults.Length; i++)
-                Check(settings.Bindings[RunnerSettings.Actions[i]] == (Keys.Control | Keys.Alt | defaults[i]), "Default shortcut " + RunnerSettings.Actions[i]);
-            Check(settings.Bindings["purge"] == Keys.None, "Removal starts disabled");
-            const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
-            using (var dialog = new SettingsDialog(settings))
-            {
-                ((TrackBar)typeof(SettingsDialog).GetField("opacity", fields).GetValue(dialog)).Value = 37;
-                Check(settings.OpacityPercent == 100, "Editing leaves current settings untouched");
-                dialog.DialogResult = DialogResult.Cancel;
-            }
-            Check(settings.OpacityPercent == 100, "Cancel leaves current settings untouched");
-            using (var dialog = new SettingsDialog(settings))
-            {
-                ((TrackBar)typeof(SettingsDialog).GetField("opacity", fields).GetValue(dialog)).Value = 37;
-                var shortcuts = (Dictionary<string, TextBox>)typeof(SettingsDialog).GetField("shortcuts", fields).GetValue(dialog);
-                shortcuts["capture"].Text = "Alt+F24";
-                shortcuts["purge"].Text = "Ctrl+Alt+Shift+X";
-                typeof(SettingsDialog).GetMethod("AcceptSettings", fields).Invoke(dialog, null);
-                Check(dialog.DialogResult == DialogResult.OK && settings.OpacityPercent == 37, "OK applies current run opacity");
-                Check(settings.Bindings["capture"] == (Keys.Alt | Keys.F24) && settings.Bindings["purge"] == (Keys.Control | Keys.Alt | Keys.Shift | Keys.X), "OK applies current run shortcuts");
-            }
-            var nextRun = new RunnerSettings();
-            Check(nextRun.OpacityPercent == 100 && nextRun.Bindings["capture"] == (Keys.Control | Keys.Alt | Keys.Q), "Next run restores defaults");
-            Check(nextRun.Bindings["purge"] == Keys.None, "Next run leaves Ghost Protocol unassigned");
+            var production = GlobalHotkeys.DefaultBindings(true);
+            Check(production.Count == 9 && !production.ContainsKey("settings"), "Fixed shortcuts include no settings action");
+            Check(production["purge"] == (Keys.Control | Keys.Alt | Keys.Shift | Keys.X), "Ghost Protocol is permanently bound");
+            Check(production["exit"] == (Keys.Control | Keys.Alt | Keys.Shift | Keys.K), "Non-destructive exit has its own fixed shortcut");
+            Check(!GlobalHotkeys.DefaultBindings(false).ContainsKey("purge"), "An unbundled runner has no destructive shortcut");
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -134,13 +92,18 @@ namespace Qwed.Tests
 
         static void RegisterOnly()
         {
-            var bindings = new Dictionary<string, Keys>(new RunnerSettings().Bindings);
-            bindings["purge"] = Keys.Control | Keys.Alt | Keys.Shift | Keys.X;
+            var bindings = GlobalHotkeys.DefaultBindings(true);
             var hotkeys = new GlobalHotkeys(delegate { });
             using (hotkeys)
             {
                 string failure = hotkeys.Register(bindings);
-                Check(failure.Length == 0, "Default and suggested uninstall shortcut registration: " + failure);
+                Check(failure.Length == 0, "Fixed shortcut registration: " + failure);
+                Check(hotkeys.IsRegistered("purge"), "Ghost shortcut is registered on this desktop");
+                using (var other = new GlobalHotkeys(delegate { }))
+                {
+                    Check(other.Register(new Dictionary<string, Keys> { { "purge", bindings["purge"] } }).Length != 0, "Occupied Ghost shortcut reports a conflict");
+                    Check(!other.IsRegistered("purge"), "Occupied Ghost shortcut is not reported as registered");
+                }
             }
             Check(hotkeys.Handle == IntPtr.Zero, "Registration check disposes its native window");
         }
@@ -155,8 +118,7 @@ namespace Qwed.Tests
                 Point dot = new Point(indicator.Right - 3, indicator.Top);
                 long style = GetWindowLongPtr(indicator.Handle, -20).ToInt64();
                 Check((style & 0x08000020) == 0x08000020, "Overlay does not activate and passes clicks through");
-                indicator.ApplyOpacity(37);
-                Check(Math.Abs(indicator.Opacity - .37) < .0001, "Overlay opacity applies");
+                Check(indicator.Opacity == 1, "Overlay uses the fixed opacity");
                 indicator.CycleMode();
                 Check(!indicator.Visible, "Hidden overlay is invisible");
                 indicator.CycleMode();
@@ -166,12 +128,15 @@ namespace Qwed.Tests
                 Check(indicator.Visible && indicator.Width > 3, "Visibility cycle returns to Full");
                 var rows = new string[128];
                 for (int i = 0; i < rows.Length; i++) rows[i] = i % 2 == 0 ? "L" : "R";
-                indicator.ApplyOpacity(100);
                 indicator.Render("Qwed", "answer", String.Join(", ", rows));
                 Check(indicator.Height > 40, "Long Table answer wraps across lines");
                 using (var bitmap = new Bitmap(indicator.Width, indicator.Height))
                 {
                     indicator.DrawToBitmap(bitmap, new Rectangle(Point.Empty, bitmap.Size));
+                    Check(bitmap.GetPixel(0, 0).ToArgb() == Color.FromArgb(20, 20, 20).ToArgb(), "Light answer text has a dark backing");
+                    for (int i = 0; i < 4; i++) indicator.CycleShade();
+                    indicator.DrawToBitmap(bitmap, new Rectangle(Point.Empty, bitmap.Size));
+                    Check(bitmap.GetPixel(0, 0).ToArgb() == Color.WhiteSmoke.ToArgb(), "Dark answer text has a light backing");
                     bitmap.Save(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "overlay-preview.png"), System.Drawing.Imaging.ImageFormat.Png);
                 }
             }
@@ -180,12 +145,11 @@ namespace Qwed.Tests
         [STAThread]
         public static int Main()
         {
-            Parsing();
-            SessionSettings();
+            FixedBindings();
             RegisterOnly();
             HotkeyReleases();
             Overlay();
-            Console.WriteLine("Desktop defaults, parsing, session settings, hotkeys and overlay checks passed (" + checks + " assertions).");
+            Console.WriteLine("Desktop fixed hotkeys and overlay checks passed (" + checks + " assertions).");
             return 0;
         }
     }

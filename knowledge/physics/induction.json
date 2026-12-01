@@ -1,0 +1,125 @@
+{
+  "schema": 1,
+  "name": "Induksi elektromagnetik",
+  "version": "1.0.0",
+  "rules": [
+    {
+      "id": "faraday-field", "solver": "faraday-field",
+      "aliases": ["ggl rata rata", "ggl induksi rata rata", "medan tegak lurus", "perubahan fluks bersih", "grafik", "medan magnet", "lilitan", "b t"],
+      "source": "https://openstax.org/books/university-physics-volume-2/pages/13-1-faradays-law",
+      "note": "Fixed coil, uniform field perpendicular to its plane. Magnitude of average emf = N A |B2-B1|/(t2-t1), using the signed field at the requested endpoints. Net flux change can vanish even if the field changes between the endpoints.",
+      "exampleFacts": ["120 lilitan", "100 cm²", "-0.25 T", "0.5 T", "0.2 s", "0.5 s"],
+      "exampleResult": "3 V"
+    },
+    {
+      "id": "faraday-turns", "solver": "faraday-turns",
+      "aliases": ["berapa jumlah lilitan", "jumlah lilitan kumparan", "luas tiap lilitan", "ggl rata rata", "medan tegak lurus", "grafik"],
+      "source": "https://openstax.org/books/university-physics-volume-2/pages/13-1-faradays-law",
+      "note": "With fixed area and uniform perpendicular field, N = |emf| (t2-t1)/(A |B2-B1|). Read the signed endpoints. A zero field change cannot determine N this way.",
+      "exampleFacts": ["2 V", "100 cm²", "-0.2 T", "0.2 T", "0.1 s", "0.3 s"],
+      "exampleResult": "100 lilitan"
+    },
+    {
+      "id": "faraday-flux", "solver": "faraday-flux",
+      "aliases": ["fluks magnet per lilitan", "fluks magnet melalui satu lilitan", "fluks magnet", "mwb", "milisekon", "ggl induksi", "lilitan"],
+      "source": "https://openstax.org/books/university-physics-volume-2/pages/13-1-faradays-law",
+      "note": "Average emf magnitude = N |Phi2-Phi1|/dt, where Phi is signed magnetic flux through one turn. Use the actual start and end values. Convert mWb to Wb and ms to s.",
+      "exampleFacts": ["40 lilitan", "9 mWb", "-1 mWb", "200 ms"],
+      "exampleResult": "2 V"
+    },
+    {
+      "id": "induction-current", "solver": "induction-current",
+      "aliases": ["besar arus induksi", "hambatan total", "medan yang tegak lurus", "berubah seragam", "lilitan", "kumparan", "ohm"],
+      "source": "https://openstax.org/books/university-physics-volume-2/pages/13-1-faradays-law",
+      "note": "With a uniform perpendicular field changing steadily through a fixed coil and a closed resistive circuit, I = N A |deltaB|/(dt R). Use change in field and total circuit resistance.",
+      "exampleFacts": ["25 lilitan", "0.03 m²", "0.4 T", "0.15 s", "8 Ω"],
+      "exampleResult": "0.25 A"
+    },
+    {
+      "id": "coil-flux", "solver": "coil-flux",
+      "aliases": ["berapa fluks magnet", "garis normal", "terhadap garis normal", "sudut", "luas satu lilitan", "fluks melalui"],
+      "source": "https://openstax.org/books/university-physics-volume-2/pages/13-1-faradays-law",
+      "note": "Flux through one flat turn in a uniform field is Phi = B A cos(theta). Use the angle to the plane's normal. Convert an angle to the plane to its complement when appropriate.",
+      "exampleFacts": ["0.6 T", "300 cm²", "60 °"],
+      "exampleResult": "9 mWb"
+    },
+    {
+      "id": "inductance-energy", "solver": "inductance-energy",
+      "aliases": ["induktansi dari kumparan", "energi yang tersimpan", "berapa induktansi", "joule", "ampere", "elektromagnet"],
+      "source": "https://openstax.org/books/university-physics-volume-2/pages/14-3-energy-in-a-magnetic-field",
+      "note": "A linear inductor stores U = L I²/2. To find inductance from nonzero current and energy, L = 2U/I².",
+      "exampleFacts": ["720 J", "30 A"],
+      "exampleResult": "1.6 H"
+    },
+    {
+      "id": "inductor-energy", "solver": "inductor-energy",
+      "aliases": ["berapa energi", "energi yang tersimpan", "medan magnet induktor", "induktansi", "arus tetap", "induktor"],
+      "source": "https://openstax.org/books/university-physics-volume-2/pages/14-3-energy-in-a-magnetic-field",
+      "note": "Energy stored by a linear inductor is U = L I²/2 in joules, with L in henries and I in amperes.",
+      "exampleFacts": ["400 mH", "5 A"],
+      "exampleResult": "5 J"
+    },
+    {
+      "id": "self-inductance", "solver": "self-inductance",
+      "aliases": ["induktansi diri", "berapa induktansi", "arus listrik", "selang waktu", "ggl induksi sebesar", "induktor"],
+      "source": "https://openstax.org/books/university-physics-volume-2/pages/14-2-self-inductance-and-inductors",
+      "note": "With constant inductance, |emf| = L |I2-I1|/dt. To find L, use |emf| dt/|I2-I1|. Current endpoints can be signed.",
+      "exampleFacts": ["3 V", "-2 A", "4 A", "80 ms"],
+      "exampleResult": "40 mH"
+    },
+    {
+      "id": "inductor-emf", "solver": "inductor-emf",
+      "aliases": ["arus yang melewati induktor", "besar ggl induksi", "induktor", "perubahan arus", "dua induktor identik", "grafik"],
+      "source": "https://openstax.org/books/university-physics-volume-2/pages/14-2-self-inductance-and-inductors",
+      "note": "For constant L, the magnitude of average self-induced emf is L |I2-I1|/dt. For a ratio in identical inductors, compare |deltaI|/dt on each specified interval.",
+      "exampleFacts": ["200 mH", "3 A", "-1 A", "0.4 s"],
+      "exampleResult": "2 V"
+    },
+    {
+      "id": "transformer-voltage", "solver": "transformer-voltage",
+      "aliases": ["transformator ideal", "tegangan pada kumparan sekunder", "tegangan pada sekunder", "lilitan primer", "lilitan sekunder", "primer", "sekunder", "transformator", "trafo"],
+      "source": "https://openstax.org/books/university-physics-volume-2/pages/15-6-transformers",
+      "note": "For an ideal transformer, Vs = Vp Ns/Np. Read which winding is fed and keep the turns ratio in the right order.",
+      "exampleFacts": ["180 V", "900 lilitan", "300 lilitan"],
+      "exampleResult": "60 V"
+    },
+    {
+      "id": "transformer-current", "solver": "transformer-current",
+      "aliases": ["arus primer", "arus pada sisi sekunder", "kumparan primernya", "efisiensi transformator", "efisiensi trafo", "transformator", "trafo", "traffo"],
+      "source": "https://openstax.org/books/university-physics-volume-2/pages/15-6-transformers",
+      "note": "For the stated efficiency eta = Pout/Pin, with resistive loads or unit power factor, Ip = Vs Is/(eta Vp). Use eta = 1 for an ideal transformer. If the load power is given directly, use Pout/(eta Vp).",
+      "exampleFacts": ["160 V", "40 V", "4 A", "80 %"],
+      "exampleResult": "1.25 A"
+    },
+    {
+      "id": "moving-speed", "solver": "moving-speed",
+      "aliases": ["berapa laju batang", "ggl gerak", "batang penghantar", "kedua ujung batang", "saling tegak lurus", "medan magnet"],
+      "source": "https://openstax.org/books/university-physics-volume-2/pages/13-3-motional-emf",
+      "note": "For a straight rod perpendicular to both a uniform field and its motion, with motion also perpendicular to the field, |emf| = |B| l v. Hence v = |emf|/(|B| l).",
+      "exampleFacts": ["800 mV", "0.2 T", "40 cm"],
+      "exampleResult": "10 m/s"
+    },
+    {
+      "id": "moving-force", "solver": "moving-force",
+      "aliases": ["gaya perlawanan pada kawat", "gaya magnet pada batang", "gaya perlawanan", "rangkaian tertutup", "hambatan", "batang penghantar geser", "kawat"],
+      "source": "https://openstax.org/books/university-physics-volume-2/pages/13-3-motional-emf",
+      "note": "For a straight rod, velocity and uniform field mutually perpendicular, in a closed resistive loop, emf = |B| l v, I = emf/R, and magnetic drag magnitude F = B² l² v/R.",
+      "exampleFacts": ["0.5 T", "20 cm", "4 m/s", "5 Ω"],
+      "exampleResult": "8 mN"
+    },
+    {
+      "id": "moving-field", "solver": "moving-field",
+      "aliases": ["berapa besar medan magnetnya", "gaya magnet yang melawan gerak", "rangkaian tertutup", "saling tegak lurus", "hambatan", "kawat"],
+      "source": "https://openstax.org/books/university-physics-volume-2/pages/13-3-motional-emf",
+      "note": "For a straight rod, velocity and uniform field mutually perpendicular, in a closed resistive loop, solve F = B² l² v/R for the field magnitude: |B| = sqrt(F R/(l² v)).",
+      "exampleFacts": ["4 mN", "25 cm", "2 m/s", "5 Ω"],
+      "exampleResult": "0.4 T"
+    },
+    {
+      "id": "lenz-direction", "solver": "",
+      "aliases": ["arah mana arus induksi", "arah mana gaya magnet", "dilihat dari depan gambar", "cincin penghantar tertutup", "batang penghantar geser", "medan magnet pada gambar"],
+      "source": "https://openstax.org/books/university-physics-volume-2/pages/13-2-lenzs-law",
+      "note": "An induced current opposes the change in flux. Crosses show a field into the page; increasing inward flux induces an outward field and counterclockwise current as viewed from the page front. The magnetic drag on a sliding rod opposes its motion in the passive closed loop."
+    }
+  ]
+}

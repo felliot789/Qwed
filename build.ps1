@@ -5,10 +5,16 @@ $build = Join-Path $PSScriptRoot '.qwed-build'
 $assets = Join-Path $PSScriptRoot 'assets'
 $destination = Join-Path $PSScriptRoot 'dist\Qwed.exe'
 [void][IO.Directory]::CreateDirectory($build)
+$metadata = Join-Path $env:WINDIR 'System32\WinMetadata'
+$runtimeFacade = [Reflection.Assembly]::Load('System.Runtime, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a').Location
+$ocrReferences = @("/r:$runtimeFacade") + @('Media','Graphics','Storage','Foundation','Globalization' | ForEach-Object {
+    "/r:$metadata\Windows.$_.winmd"
+})
+$physicsResource = "/resource:$PSScriptRoot\knowledge\physics\induction.json,Qwed.Physics.Induction"
 
 $weights = @{
     'model.gguf' = '00FE7986FF5F6B463E62455821146049DB6F9313603938A70800D1FB69EF11A4'
-    'mmproj.gguf' = 'CD88EDCF8D031894960BB0C9C5B9B7E1FEA6EBEE02B9F7CE925A00D12891F864'
+    'mmproj.gguf' = '2C4D7E8BDC2D3492E2B469EDF5B6A65DD02337205AADD02229C495515DF7522F'
 }
 foreach ($name in $weights.Keys) {
     $path = Join-Path $assets ('runtime\models\' + $name)
@@ -35,7 +41,7 @@ if ($LASTEXITCODE) { throw 'Desktop checks failed.' }
 if ($LASTEXITCODE) { throw 'Bundle checks did not compile.' }
 & "$build\BundleChecks.exe"
 if ($LASTEXITCODE) { throw 'Bundle checks failed.' }
-& $compiler /nologo /warnaserror /codepage:65001 /target:exe /platform:x64 /main:Qwed.Tests.RunnerChecks "/out:$build\RunnerChecks.exe" /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll .\Program.cs .\DesktopUI.cs .\LocalQwen.cs .\PortableBundle.cs .\tests\RunnerChecks.cs
+& $compiler /nologo /warnaserror /codepage:65001 /target:exe /platform:x64 /main:Qwed.Tests.RunnerChecks "/out:$build\RunnerChecks.exe" /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll $ocrReferences $physicsResource .\Program.cs .\DesktopUI.cs .\LocalQwen.cs .\LocalPhysics.cs .\PhysicsNotebook.cs .\PortableBundle.cs .\tests\RunnerChecks.cs
 if ($LASTEXITCODE) { throw 'Runner checks did not compile.' }
 & "$build\RunnerChecks.exe"
 if ($LASTEXITCODE) { throw 'Runner checks failed.' }
@@ -48,7 +54,7 @@ if ($LASTEXITCODE) { throw 'Live model checks did not compile.' }
 & $compiler /nologo /warnaserror /codepage:65001 /target:exe /platform:x64 "/out:$build\StandaloneChecks.exe" /r:System.Drawing.dll /r:System.Web.Extensions.dll .\LocalQwen.cs .\tests\StandaloneChecks.cs
 if ($LASTEXITCODE) { throw 'Standalone checks did not compile.' }
 
-& $compiler /nologo /warnaserror /codepage:65001 /target:winexe /platform:x64 "/out:$build\Qwed-core.exe" /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll .\Program.cs .\DesktopUI.cs .\LocalQwen.cs .\PortableBundle.cs
+& $compiler /nologo /warnaserror /codepage:65001 /target:winexe /platform:x64 "/out:$build\Qwed-core.exe" /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll $ocrReferences $physicsResource .\Program.cs .\DesktopUI.cs .\LocalQwen.cs .\LocalPhysics.cs .\PhysicsNotebook.cs .\PortableBundle.cs
 if ($LASTEXITCODE) { throw 'Qwed did not compile.' }
 & $compiler /nologo /warnaserror /codepage:65001 /target:exe /platform:x64 "/out:$build\Pack.exe" /r:System.Web.Extensions.dll .\PortableBundle.cs .\Pack.cs
 if ($LASTEXITCODE) { throw 'Bundle packer did not compile.' }
